@@ -1,50 +1,25 @@
-import chromadb
-import os
-import json
-from sentence_transformers import SentenceTransformer
+"""Rebuild the local verse index: run "python create_chroma_index.py".
 
-client = chromadb.CloudClient(
-    api_key=os.environ["CHROMA_CLOUD_API_KEY"],
-    tenant=os.environ["CHROMA_CLOUD_TENANT"],
-    database="gita_verses"
-)
-collection = client.get_or_create_collection("gita_verses")
+The server builds the index automatically on first start; run this after
+editing gita.csv to refresh it.
+"""
 
-with open("gita_data.json", "r") as f:
-    data = json.load(f)
+import logging
 
-model = SentenceTransformer("all-MiniLM-L6-v2")
+from gita_gpt.config import load_settings
+from gita_gpt.index import build_index, open_collection
+from gita_gpt.verses import load_verses
 
-documents = []
-metadatas = []
-ids = []
+logger = logging.getLogger("create_chroma_index")
 
-def safe_meta_value(val):
-    if val is None:
-        return ""
-    if isinstance(val, (int, float, str, bool)):
-        return val
-    return str(val)
 
-for i, item in enumerate(data):
-    text = item.get("chapter_text") or item.get("text") or ""
-    documents.append(text)
-    metadatas.append({
-        "chapter_number": safe_meta_value(item.get("chapter_number")),
-        "verse_number": safe_meta_value(item.get("verse_number")),
-        "source": "gita"
-    })
-    ids.append(f"verse_{i}")
+def main() -> None:
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    settings = load_settings()
+    verses = load_verses(settings.data_path)
+    count = build_index(open_collection(settings), verses)
+    logger.info("Indexed %d verses into %s", count, settings.chroma_path)
 
-batch_size = 100
-for i in range(0, len(documents), batch_size):
-    batch_docs = documents[i:i+batch_size]
-    batch_metas = metadatas[i:i+batch_size]
-    batch_ids = ids[i:i+batch_size]
-    collection.add(
-        documents=batch_docs,
-        metadatas=batch_metas,
-        ids=batch_ids
-    )
 
-print(f"✅ Uploaded {len(documents)} verses to ChromaDB Cloud!") 
+if __name__ == "__main__":
+    main()

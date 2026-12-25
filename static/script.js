@@ -16,6 +16,8 @@ document.addEventListener('DOMContentLoaded', function() {
     const errorDiv = document.getElementById('error');
     const copyBtn = document.getElementById('copyBtn');
 
+    let errorHideTimer = null;
+
     // Mouse tracking for shimmer effect
     let mouseX = 0;
     let mouseY = 0;
@@ -113,7 +115,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
             if (!response.ok) {
                 const errorData = await response.json();
-                throw new Error(JSON.stringify(errorData));
+                throw new Error(JSON.stringify(errorData.detail || errorData));
             }
 
             const data = await response.json();
@@ -177,11 +179,11 @@ document.addEventListener('DOMContentLoaded', function() {
         let expanded = false;
         verseDiv.innerHTML = `
             <div class="verse-header">
-                <div class="verse-title">${verse.chapter}:${verse.verse}</div>
-                <div class="similarity-score">${verse.similarity}%</div>
+                <div class="verse-title">BG ${escapeHtml(verse.reference)} · ${escapeHtml(verse.chapter_title)}</div>
+                <div class="similarity-score">${escapeHtml(verse.similarity)}%</div>
                 <span class="expand-indicator">▼</span>
             </div>
-            <div class="verse-text">${preview}</div>
+            <div class="verse-text">${escapeHtml(preview)}</div>
         `;
         verseDiv.addEventListener('click', function() {
             const verseTextDiv = verseDiv.querySelector('.verse-text');
@@ -211,7 +213,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function displayError(errorData) {
-        const userMessage = errorData.user_message || errorData.message || "✨ The divine wisdom is temporarily unavailable. Please try again later.";
+        const userMessage = escapeHtml(errorData.user_message || errorData.message || "✨ The divine wisdom is temporarily unavailable. Please try again later.");
         const retryAfter = errorData.retry_after || 0;
         
         errorDiv.innerHTML = `
@@ -224,9 +226,10 @@ document.addEventListener('DOMContentLoaded', function() {
         `;
         errorDiv.style.display = 'block';
         
-        // Auto-hide error after retry time
+        // Auto-hide error after retry time, replacing any timer from an earlier error
+        clearTimeout(errorHideTimer);
         if (retryAfter > 0) {
-            setTimeout(() => {
+            errorHideTimer = setTimeout(() => {
                 errorDiv.style.display = 'none';
             }, retryAfter * 1000);
         }
@@ -244,39 +247,53 @@ document.addEventListener('DOMContentLoaded', function() {
         return icons[errorType] || '✨';
     }
 
+    function escapeHtml(value) {
+        return String(value)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function formatInline(text) {
+        return text
+            .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+            .replace(/\*(.+?)\*/g, '<em>$1</em>');
+    }
+
+    function closeBlock(block) {
+        if (!block) return '';
+        if (block.type === 'p') return '<p>' + block.items.join('<br>') + '</p>';
+        const items = block.items.map(item => '<li>' + item + '</li>').join('');
+        return '<' + block.type + '>' + items + '</' + block.type + '>';
+    }
+
+    function classifyLine(line) {
+        const bullet = line.match(/^\s*[-*•]\s+(.*)$/);
+        if (bullet) return { type: 'ul', text: bullet[1] };
+        const numbered = line.match(/^\s*\d+[.)]\s+(.*)$/);
+        if (numbered) return { type: 'ol', text: numbered[1] };
+        return { type: 'p', text: line.trim() };
+    }
+
+    // Turns the model's light markdown (bold, bullets, numbered lists) into HTML.
     function formatText(text) {
         if (!text) return '<p>No response available.</p>';
-        let html = text;
-        // Section headers: turn 'Summary:', 'Detailed Answer:', 'Key Concepts:', 'Practical Takeaway:' into <h3>
-        html = html.replace(/^(Summary|Detailed Answer|Key Concepts|Practical Takeaway):/gim, '<h3>$1</h3>');
-        // Bullet points: lines starting with * or -
-        // Convert to <ul><li>...</li></ul>
-        // First, ensure all bullet points start on their own line
-        html = html.replace(/\r/g, '');
-        // Group consecutive bullet points into a single <ul>
-        // Convert consecutive bullet points into a single <ul>
-        html = html.replace(/(?:^|\n)(\*|-)\s+(.+?)(?=(?:\n(?!\*|-)|$))/gms, (match) => {
-            const lines = match.trim().split('\n').map(line => line.trim());
-            const listItems = lines.map(line => {
-                const itemText = line.replace(/^(\*|-)\s*/, '');
-                return `<li>${itemText}</li>`;
-            });
-            return `<ul>${listItems.join('')}</ul>`;
-        });
-        // Remove any stray bullet markers
-        html = html.replace(/^[\*\-] /gm, '<li>$&</li>');
-        // Bold
-        html = html.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-        // Double newlines to paragraphs
-        html = html.replace(/\n\n/g, '</p><p>');
-        // Single newlines to <br> (but not inside <ul> or <ol>)
-        html = html.replace(/(?!<\/?(ul|li)[^>]*>)\n/g, '<br>');
-        // Wrap in <p> if not already
-        if (!/^<p>/.test(html)) html = '<p>' + html + '</p>';
-        // Remove <p> tags around <ul> or <h3>
-        html = html.replace(/<p>(\s*)(<ul>|<h3>)/g, '$2');
-        html = html.replace(/(<\/ul>|<\/h3>)(\s*)<\/p>/g, '$1');
-        return html;
+        // Escape first so model output can never inject markup
+        const lines = escapeHtml(text).replace(/\r/g, '').split('\n');
+        const state = lines.reduce((acc, line) => {
+            if (!line.trim()) {
+                return { html: acc.html + closeBlock(acc.block), block: null };
+            }
+            const { type, text: content } = classifyLine(line);
+            const item = formatInline(content);
+            if (acc.block && acc.block.type === type) {
+                return { html: acc.html, block: { type, items: [...acc.block.items, item] } };
+            }
+            return { html: acc.html + closeBlock(acc.block), block: { type, items: [item] } };
+        }, { html: '', block: null });
+        return state.html + closeBlock(state.block);
     }
 
     function setLoading(loading) {
