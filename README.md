@@ -125,6 +125,11 @@ The defaults are for local use. If you expose the server (`HOST=0.0.0.0`), put i
 - **Model errors from Groq**: models are retired over time. Set `GROQ_MODEL` to a current one from the Groq console.
 - **Port already in use**: start with `PORT=8001 python api.py`.
 
+## Data and credits
+
+- `gita.csv` comes from the [Bhagavad Gita Verses Dataset](https://www.kaggle.com/datasets/madhurpant/bhagavad-gita-verses-dataset) by madhurpant on Kaggle.
+- The English verse text matches the translation by Swami Mukundananda in *Bhagavad Gita: The Song of God*, published at [holy-bhagavad-gita.org](https://www.holy-bhagavad-gita.org/). All rights to the translation remain with its author and publisher.
+
 ## License
 
-The code is released under the [MIT License](LICENSE).
+The code is released under the [MIT License](LICENSE). The license covers the code only, not the verse text in `gita.csv`.
