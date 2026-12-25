@@ -1,3 +1,5 @@
+<img width="1560" height="865" alt="Screenshot 2025-07-14 at 7 21 31 PM" src="https://github.com/user-attachments/assets/a99aafc1-8820-4ed5-b63a-788e279d2938" />
+
 # GITA-GPT
 
 [![CI](https://github.com/YashDThapliyal/GITA-GPT/actions/workflows/ci.yml/badge.svg)](https://github.com/YashDThapliyal/GITA-GPT/actions/workflows/ci.yml)
